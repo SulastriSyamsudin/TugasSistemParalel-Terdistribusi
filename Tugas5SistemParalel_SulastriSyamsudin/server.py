@@ -4,43 +4,61 @@ import threading
 HOST = '127.0.0.1'
 PORT = 65432
 
-nickname = input("Masukkan nickname: ")
-nim = input("Masukkan NIM: ")
+server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+server.bind((HOST, PORT))
+server.listen()
 
-client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-try:
-    client.connect((HOST, PORT))
-    print(f"[*] Terhubung ke server di {HOST}:{PORT}")
-except:
-    print("Tidak dapat terhubung ke server.")
-    exit()
+clients = []
+nicknames = []
+
+def broadcast(message, sender_socket=None):
+    for client in clients:
+        if client != sender_socket:
+            try:
+                client.send(message)
+            except:
+                client.close()
+                if client in clients:
+                    index = clients.index(client)
+                    clients.remove(client)
+                    nickname = nicknames[index]
+                    nicknames.remove(nickname)
+                    print(f"[DISCONNECTED] {nickname} terputus.")
+                    broadcast(f"{nickname} keluar dari chat.\n".encode())
+
+def handle(client):
+    while True:
+        try:
+            message = client.recv(1024)
+            if not message:
+                break
+            broadcast(message, sender_socket=client)
+        except:
+            index = clients.index(client)
+            client.close()
+            nickname = nicknames[index]
+            clients.remove(client)
+            nicknames.remove(nickname)
+            print(f"[DISCONNECTED] {nickname}")
+            broadcast(f"{nickname} keluar dari chat.\n".encode())
+            break
 
 def receive():
+    print(f"[*] Server mendengarkan di {HOST}:{PORT}")
     while True:
-        try:
-            message = client.recv(1024).decode()
-            if message == 'NICK':
-                client.send(nickname.encode())
-            else:
-                print(message)
-        except:
-            print("Koneksi ke server terputus.")
-            client.close()
-            break
+        client, address = server.accept()
+        print(f"[*] Terhubung dengan {address}")
 
-def write():
-    while True:
-        try:
-            text = input('')
-            message = f"[{nim}] {nickname}: {text}"
-            client.send(message.encode())
-        except:
-            print("Gagal mengirim pesan, koneksi putus.")
-            client.close()
-            break
+        client.send("NICK".encode())
+        nickname = client.recv(1024).decode()
+        nicknames.append(nickname)
+        clients.append(client)
 
-receive_thread = threading.Thread(target=receive)
-receive_thread.start()
+        print(f"[+] {nickname} bergabung ke chat")
+        broadcast(f"{nickname} bergabung dalam chat!\n".encode())
+        client.send("Terhubung ke server!\n".encode())
 
-write_thread = threading.Thread(target=write)
-write_thread.start()
+        thread = threading.Thread(target=handle, args=(client,))
+        thread.start()
+
+receive()
